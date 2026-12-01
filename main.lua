@@ -77,10 +77,18 @@ end
 local gigachat = { token = nil, expires_at = 0 }
 
 local function acquire_gigachat_token()
-  local client_id = jarvis.settings.gigachat_client_id or ""
-  local client_secret = jarvis.settings.gigachat_client_secret or ""
+  -- Authorization Key = base64(Client ID:Client Secret). Декодируем обратно в пару,
+  -- чтобы получить client_id/client_secret для тела запроса.
+  local auth_key = jarvis.settings.gigachat_auth_key or ""
+  if auth_key == "" then
+    error("Укажите GigaChat Authorization Key в настройках плагина")
+  end
+  local decoded = base64_decode(auth_key)
+  local sep = string.find(decoded, ":", 1, true)
+  local client_id = sep and string.sub(decoded, 1, sep - 1) or decoded
+  local client_secret = sep and string.sub(decoded, sep + 1) or ""
   if client_id == "" or client_secret == "" then
-    error("Укажите GigaChat Client ID и Client Secret в настройках плагина")
+    error("Authorization Key GigaChat не похож на base64(Client ID:Client Secret)")
   end
   local scope = jarvis.settings.gigachat_scope or "GIGACHAT_API_PERS"
 
@@ -98,7 +106,7 @@ local function acquire_gigachat_token()
       ["Content-Type"] = "application/x-www-form-urlencoded",
       ["Accept"] = "application/json",
       ["RqUID"] = "yajarvis-gigachat",
-      ["Authorization"] = "Basic " .. base64_encode(client_id .. ":" .. client_secret),
+      ["Authorization"] = "Basic " .. auth_key,
     },
     body = payload,
   })
@@ -138,16 +146,51 @@ local function gigachat_chat_once(token, payload)
   })
 end
 
+-- Порядок авто-переключения при исчерпании лимита текущей модели.
+local GIGACHAT_MODEL_FALLBACK = {
+  "GigaChat-Pro",
+  "GigaChat",
+  "GigaChat-Max",
+  "GigaChat-2",
+  "GigaChat-2-Pro",
+}
+
+-- Признак ошибки лимита / недоступности модели, при котором пробуем следующую.
+local function is_limit_error(resp)
+  if resp.status == 429 then
+    return true
+  end
+  if not resp.ok then
+    local body = resp.body or ""
+    return string.find(body, "429", 1, true) ~= nil
+      or string.find(body, "limit", 1, true) ~= nil
+      or string.find(body, "tokens", 1, true) ~= nil
+      or string.find(body, "quota", 1, true) ~= nil
+      or string.find(body, "модель", 1, true) ~= nil
+  end
+  return false
+end
+
 local function gigachat_chat(request)
   local token = acquire_gigachat_token()
 
-  local model = request.model
-  if not model or model == "" then
-    model = jarvis.settings.gigachat_model or "GigaChat-Pro"
+  -- Выбранная в профиле модель (или из настроек плагина) — первая в очереди.
+  local chosen = request.model
+  if not chosen or chosen == "" then
+    chosen = jarvis.settings.gigachat_model or "GigaChat-Pro"
+  end
+
+  -- Строим очередь: выбранная первой, затем остальные из списка (без повторов).
+  local queue = { chosen }
+  local seen = { [chosen] = true }
+  for _, m in ipairs(GIGACHAT_MODEL_FALLBACK) do
+    if not seen[m] then
+      queue[#queue + 1] = m
+      seen[m] = true
+    end
   end
 
   local payload = {
-    model = model,
     messages = request.messages,
     temperature = 0.7,
     max_tokens = 2048,
@@ -156,48 +199,58 @@ local function gigachat_chat(request)
     payload.tools = request.tools
   end
 
-  local resp = gigachat_chat_once(token, payload)
-  if (resp.status == 401 or resp.status == 403) and gigachat.token then
-    gigachat.token, gigachat.expires_at = nil, 0
-    token = acquire_gigachat_token()
-    resp = gigachat_chat_once(token, payload)
-  end
+  local last_resp, last_err
+  for _, model in ipairs(queue) do
+    payload.model = model
 
-  if not resp.ok then
-    error("GigaChat HTTP " .. tostring(resp.status) .. ": " .. string.sub(resp.body or "", 1, 300))
-  end
-
-  local data = jarvis.json.decode(resp.body)
-  if data.error and data.error.message then
-    error("GigaChat: " .. tostring(data.error.message))
-  end
-
-  local message = data.choices and data.choices[1] and data.choices[1].message
-  if not message then
-    error("GigaChat вернул пустой ответ")
-  end
-
-  if message.tool_calls and #message.tool_calls > 0 then
-    local calls = {}
-    for i, call in ipairs(message.tool_calls) do
-      local fn = call["function"] or {}
-      calls[i] = {
-        id = call.id or ("call_" .. tostring(i)),
-        name = fn.name,
-        arguments = type(fn.arguments) == "string" and fn.arguments or jarvis.json.encode(fn.arguments or {}),
-      }
+    local resp = gigachat_chat_once(token, payload)
+    -- 401/403: токен протух -> получаем новый и повторяем эту же модель один раз.
+    if (resp.status == 401 or resp.status == 403) and gigachat.token then
+      gigachat.token, gigachat.expires_at = nil, 0
+      token = acquire_gigachat_token()
+      resp = gigachat_chat_once(token, payload)
     end
-    return {
-      text = type(message.content) == "string" and message.content or "",
-      tool_calls = calls,
-    }
+
+    if resp.ok then
+      local data = jarvis.json.decode(resp.body)
+      local message = data.choices and data.choices[1] and data.choices[1].message
+      if not message then
+        last_err = "GigaChat вернул пустой ответ"
+      else
+        if message.tool_calls and #message.tool_calls > 0 then
+          local calls = {}
+          for i, call in ipairs(message.tool_calls) do
+            local fn = call["function"] or {}
+            calls[i] = {
+              id = call.id or ("call_" .. tostring(i)),
+              name = fn.name,
+              arguments = type(fn.arguments) == "string" and fn.arguments or jarvis.json.encode(fn.arguments or {}),
+            }
+          end
+          return {
+            text = type(message.content) == "string" and message.content or "",
+            tool_calls = calls,
+          }
+        end
+        local content = message.content
+        if type(content) == "string" and content ~= "" then
+          return content
+        end
+        last_err = "GigaChat вернул пустое сообщение"
+      end
+    else
+      last_resp = resp
+      -- Продолжаем цикл только если это ошибка лимита; иначе выходим сразу.
+      if not is_limit_error(resp) then
+        break
+      end
+    end
   end
 
-  local content = message.content
-  if type(content) ~= "string" or content == "" then
-    error("GigaChat вернул пустое сообщение")
+  if last_resp then
+    error("GigaChat HTTP " .. tostring(last_resp.status) .. ": " .. string.sub(last_resp.body or "", 1, 300))
   end
-  return content
+  error(last_err or "GigaChat: не удалось получить ответ ни от одной модели")
 end
 
 -- ============================================================
@@ -267,6 +320,17 @@ local function speechkit_tts(request)
   end
   local emotion = jarvis.settings.speechkit_emotion or "neutral"
 
+  -- Доступность эмоций зависит от голоса. По документации SpeechKit good/evil
+  -- поддерживают только «премиальные» голоса (filipp, jane, omazh, zahar, ermil),
+  -- у остальных (в т.ч. alena) доступна только neutral.
+  local EMOTION_VOICES = { filipp = true, jane = true, omazh = true, zahar = true, ermil = true }
+  local effective_voice = (voice ~= "") and voice or "alena"
+  if emotion ~= "neutral" and not EMOTION_VOICES[effective_voice] then
+    -- Несовместимую эмоцию сбрасываем на нейтральную, чтобы не ловить ошибку API.
+    emotion = "neutral"
+  end
+  voice = effective_voice
+
   local url = YANDEX_TTS
     .. "?text=" .. jarvis.urlencode(text)
     .. "&lang=ru-RU"
@@ -300,14 +364,14 @@ end
 
 return {
   init = function()
-    local gc_ok = (jarvis.settings.gigachat_client_id or "") ~= "" and (jarvis.settings.gigachat_client_secret or "") ~= ""
+    local gc_ok = (jarvis.settings.gigachat_auth_key or "") ~= ""
     local sk_ok = (jarvis.settings.speechkit_api_key or "") ~= "" and (jarvis.settings.speechkit_folder_id or "") ~= ""
     jarvis.status(gc_ok and sk_ok and "Готов" or "Заполните ключи GigaChat и SpeechKit")
   end,
 
   configure = function(settings)
     gigachat.token, gigachat.expires_at = nil, 0 -- сброс кэша токена при смене ключей
-    local gc_ok = (settings.gigachat_client_id or "") ~= "" and (settings.gigachat_client_secret or "") ~= ""
+    local gc_ok = (settings.gigachat_auth_key or "") ~= ""
     local sk_ok = (settings.speechkit_api_key or "") ~= "" and (settings.speechkit_folder_id or "") ~= ""
     jarvis.status(gc_ok and sk_ok and "Готов" or "Заполните ключи GigaChat и SpeechKit")
   end,

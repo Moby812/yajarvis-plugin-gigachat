@@ -24,9 +24,10 @@ README.md     — эта инструкция
 
 ### GigaChat (Сбер)
 1. Зарегистрируйтесь на [developers.sberbank.ru](https://developers.sberbank.ru/).
-2. В разделе **«GigaChat API»** создайте **ключ авторизации** → получите `Client ID` и `Client Secret`.
-3. Выберите **scope**: `GIGACHAT_API_PERS` (физлицо) или `GIGACHAT_API_CORP` (юрлицо).
-4. По умолчанию модель **`GigaChat-Pro`**. Доступные: `GigaChat`, `GigaChat-Pro`, `GigaChat-Max`, `GigaChat-2`, `GigaChat-2-Pro`.
+2. В разделе **«GigaChat API»** создайте **ключ авторизации**.
+3. Ключ авторизации — это готовая строка `base64(Client ID:Client Secret)`. Плагин принимает её **целиком** в одно поле `gigachat_auth_key` — отдельно вбивать Client ID и Client Secret не нужно.
+4. Выберите **scope**: `GIGACHAT_API_PERS` (физлицо) или `GIGACHAT_API_CORP` (юрлицо).
+5. По умолчанию модель **`GigaChat-Pro`**. Доступные: `GigaChat`, `GigaChat-Pro`, `GigaChat-Max`, `GigaChat-2`, `GigaChat-2-Pro`.
 
 Токен получается через OAuth 2.0 client-credentials, живёт ~30 минут и кэшируется; при 401/403 плагин автоматически получает новый.
 
@@ -86,11 +87,12 @@ README.md     — эта инструкция
 Все три движка указывают на **один и тот же** плагин — он сам решает, какую подсистему задействовать.
 
 ### Поля настроек плагина
-- **GigaChat Client ID / Client Secret / Scope** — доступ к GigaChat.
-- **GigaChat модель** — модель по умолчанию (`GigaChat-Pro`).
+- **GigaChat Authorization Key** — ключ авторизации GigaChat целиком (base64(Client ID:Client Secret)).
+- **GigaChat Scope** — `GIGACHAT_API_PERS` / `GIGACHAT_API_CORP`.
+- **GigaChat модель** — модель по умолчанию (`GigaChat-Pro`). Если лимит выбранной модели исчерпан (HTTP 429 или ошибка лимита), плагин автоматически переключится на следующую модель из списка и запомнит рабочую до конца сессии.
 - **SpeechKit API-ключ / Folder ID** — доступ к STT/TTS.
 - **SpeechKit голос** — по умолчанию `alena` (Алиса). Доступны также `filipp`, `jane`, `omazh`, `zahar`, `ermil` и др. (актуальный список — в [документации](https://cloud.yandex.ru/docs/speechkit/tts/voices)).
-- **SpeechKit эмоция** — `neutral` / `good` / `evil`.
+- **SpeechKit эмоция** — `neutral` / `good` / `evil`. Если выбрана эмоция, не поддерживаемая текущим голосом, плагин автоматически сбросит её на `neutral` (несовместимая комбинация не вызовет ошибку API).
 - **Язык** — `ru-RU` и т.д.
 
 ---

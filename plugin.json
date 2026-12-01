@@ -18,17 +18,11 @@
   ],
   "settings": [
     {
-      "key": "gigachat_client_id",
-      "label": "GigaChat Client ID",
-      "type": "text",
-      "required": true,
-      "hint": "Ключ авторизации GigaChat из кабинета developers.sberbank.ru"
-    },
-    {
-      "key": "gigachat_client_secret",
-      "label": "GigaChat Client Secret",
+      "key": "gigachat_auth_key",
+      "label": "GigaChat Authorization Key",
       "type": "password",
-      "required": true
+      "required": true,
+      "hint": "Ключ авторизации из кабинета developers.sberbank.ru (это base64(Client ID:Client Secret)). Подойдёт и готовая строка-ключ"
     },
     {
       "key": "gigachat_scope",
@@ -40,9 +34,16 @@
     {
       "key": "gigachat_model",
       "label": "GigaChat модель (по умолчанию)",
-      "type": "text",
+      "type": "select",
       "default": "GigaChat-Pro",
-      "hint": "GigaChat, GigaChat-Pro, GigaChat-Max, GigaChat-2, GigaChat-2-Pro"
+      "hint": "При исчерпании лимита плагин автоматически переключится на следующую модель в списке",
+      "options": [
+        "GigaChat-Pro",
+        "GigaChat",
+        "GigaChat-Max",
+        "GigaChat-2",
+        "GigaChat-2-Pro"
+      ]
     },
     {
       "key": "speechkit_api_key",
@@ -61,16 +62,29 @@
     {
       "key": "speechkit_voice",
       "label": "SpeechKit голос (по умолчанию)",
-      "type": "text",
+      "type": "select",
       "default": "alena",
-      "hint": "alena (Алиса), filipp, jane, omazh, zahar, ermil"
+      "hint": "alena — это голос Алисы",
+      "options": [
+        "alena",
+        "filipp",
+        "jane",
+        "omazh",
+        "zahar",
+        "ermil"
+      ]
     },
     {
       "key": "speechkit_emotion",
       "label": "SpeechKit эмоция",
-      "type": "text",
+      "type": "select",
       "default": "neutral",
-      "hint": "neutral / good / evil"
+      "hint": "Доступна не для всех голосов",
+      "options": [
+        "neutral",
+        "good",
+        "evil"
+      ]
     },
     {
       "key": "language",

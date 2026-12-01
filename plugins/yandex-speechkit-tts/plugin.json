@@ -1,0 +1,51 @@
+{
+  "id": "yandex-speechkit-tts",
+  "name": "Yandex SpeechKit TTS (Алиса)",
+  "version": "1.0.0",
+  "description": "Синтез речи (TTS) через Yandex SpeechKit — голоса Алисы (alena), включает поддержку голоса Станции",
+  "kind": "lua",
+  "main": "main.lua",
+  "api": 1,
+  "category": "voice",
+  "provides": ["tts"],
+  "min_core": "0.10.5",
+  "permissions": ["network"],
+  "network_allow": ["tts.api.cloud.yandex.net", "iam.api.cloud.yandex.net"],
+  "settings": [
+    {
+      "key": "api_key",
+      "label": "API-ключ Яндекс.Облака",
+      "type": "password",
+      "required": true,
+      "hint": "Сервисный API-ключ (или IAM-токен) с ролью speechkit-tts.user"
+    },
+    {
+      "key": "folder_id",
+      "label": "Folder ID (id каталога)",
+      "type": "text",
+      "required": true,
+      "hint": "id каталога Яндекс.Облака, где включён SpeechKit"
+    },
+    {
+      "key": "voice",
+      "label": "Голос (по умолчанию)",
+      "type": "text",
+      "default": "alena",
+      "hint": "alena (Алиса), filipp, jane, omazh, zahar, ermil — полный список в docs.Yandex.Cloud"
+    },
+    {
+      "key": "emotion",
+      "label": "Эмоция (опционально)",
+      "type": "text",
+      "default": "neutral",
+      "hint": "neutral / good / evil (доступна не для всех голосов)"
+    },
+    {
+      "key": "speed",
+      "label": "Скорость речи",
+      "type": "number",
+      "default": 1.0,
+      "hint": "0.1 – 3.0"
+    }
+  ]
+}

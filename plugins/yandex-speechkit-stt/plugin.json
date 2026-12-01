@@ -1,0 +1,37 @@
+{
+  "id": "yandex-speechkit-stt",
+  "name": "Yandex SpeechKit STT (Алиса)",
+  "version": "1.0.0",
+  "description": "Распознавание речи (STT) через Yandex SpeechKit Streaming Recognition — тот же движок, что у Алисы",
+  "kind": "lua",
+  "main": "main.lua",
+  "api": 1,
+  "category": "voice",
+  "provides": ["stt"],
+  "min_core": "0.10.5",
+  "permissions": ["network"],
+  "network_allow": ["stt.api.cloud.yandex.net", "iam.api.cloud.yandex.net"],
+  "settings": [
+    {
+      "key": "api_key",
+      "label": "API-ключ Яндекс.Облака",
+      "type": "password",
+      "required": true,
+      "hint": "Сервисный API-ключ (или IAM-токен) с ролью speechkit-stt.user"
+    },
+    {
+      "key": "folder_id",
+      "label": "Folder ID (id каталога)",
+      "type": "text",
+      "required": true,
+      "hint": "id каталога Яндекс.Облака, где включён SpeechKit"
+    },
+    {
+      "key": "language",
+      "label": "Язык",
+      "type": "text",
+      "default": "ru-RU",
+      "hint": "ru-RU / en-US и т.д."
+    }
+  ]
+}

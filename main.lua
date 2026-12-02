@@ -1,17 +1,13 @@
--- GigaChat + Yandex SpeechKit — единый плагин «всё-в-одном» для YaJarvis.
+-- GigaChat (Сбер) — LLM-провайдер для YaJarvis.
 --
--- provides: ["llm", "stt", "tts"]
---   chat(req)        -> LLM  : GigaChat (Сбер), OAuth 2.0 client-credentials + OpenAI-совместимый chat/completions
---   transcribe(req)  -> STT  : Yandex SpeechKit (синхронный stt:recognize), движок Алисы
---   speak(req)       -> TTS  : Yandex SpeechKit (tts:synthesize), голос Алисы (alena)
+-- provides: ["llm"]
+--   chat(req) -> LLM: GigaChat, OAuth 2.0 client-credentials + OpenAI-совместимый chat/completions
 --
--- Ограничение: из Lua доступен только HTTP (jarvis.fetch), gRPC-стриминг SpeechKit недоступен,
--- поэтому STT/TTS используют синхронные REST-эндпоинты. Это нормально для коротких реплик.
+-- Автопереключение: если лимит текущей модели исчерпан (HTTP 429 или ошибка лимита),
+-- плагин пробует следующую модель из списка.
 
 local GIGACHAT_TOKEN = "https://ngw.devices.sberbank.ru/api/v2/oauth"
 local GIGACHAT_CHAT  = "https://gigachat.devices.sberbank.ru/api/v1/chat/completions"
-local YANDEX_STT     = "https://stt.api.cloud.yandex.net/speech/v1/stt:recognize"
-local YANDEX_TTS     = "https://tts.api.cloud.yandex.net/speech/v1/tts:synthesize"
 
 local B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
@@ -56,18 +52,6 @@ local function base64_decode(s)
     end
   end
   return table.concat(out)
-end
-
--- Убираем WAV-заголовок (RIFF), возвращаем сырые PCM-байты.
-local function wav_to_pcm(wav)
-  local data_pos = string.find(wav, "data", 1, true)
-  if data_pos then
-    return string.sub(wav, data_pos + 8)
-  end
-  if #wav > 44 then
-    return string.sub(wav, 45)
-  end
-  return wav
 end
 
 -- ============================================================
@@ -254,129 +238,20 @@ local function gigachat_chat(request)
 end
 
 -- ============================================================
--- Yandex SpeechKit: STT (распознавание)
--- ============================================================
-
-local function speechkit_stt(request)
-  local key = jarvis.settings.speechkit_api_key or ""
-  local folder = jarvis.settings.speechkit_folder_id or ""
-  if key == "" or folder == "" then
-    error("Укажите SpeechKit API-ключ и Folder ID в настройках плагина")
-  end
-
-  local lang = request.language or jarvis.settings.language or "ru-RU"
-
-  local wav = base64_decode(request.audio_b64 or "")
-  if #wav == 0 then
-    error("SpeechKit STT: пустое аудио")
-  end
-  local pcm = wav_to_pcm(wav)
-
-  local url = YANDEX_STT
-    .. "?lang=" .. jarvis.urlencode(lang)
-    .. "&folderId=" .. jarvis.urlencode(folder)
-    .. "&format=lpcm"
-    .. "&sampleRateHertz=16000"
-
-  local resp = jarvis.fetch(url, {
-    method = "POST",
-    headers = {
-      ["Authorization"] = "Api-Key " .. key,
-      ["Content-Type"] = "audio/x-pcm;bit=16;rate=16000",
-    },
-    body_base64 = base64_encode(pcm),
-  })
-
-  if not resp.ok then
-    error("SpeechKit STT HTTP " .. tostring(resp.status) .. ": " .. string.sub(resp.body or "", 1, 200))
-  end
-
-  local data = jarvis.json.decode(resp.body)
-  if type(data.error_message) == "string" and data.error_message ~= "" then
-    error("SpeechKit STT: " .. data.error_message)
-  end
-  return { text = data.result or "" }
-end
-
--- ============================================================
--- Yandex SpeechKit: TTS (синтез, голос Алисы)
--- ============================================================
-
-local function speechkit_tts(request)
-  local key = jarvis.settings.speechkit_api_key or ""
-  local folder = jarvis.settings.speechkit_folder_id or ""
-  if key == "" or folder == "" then
-    error("Укажите SpeechKit API-ключ и Folder ID в настройках плагина")
-  end
-
-  local text = request.text or ""
-  if text == "" then
-    error("SpeechKit TTS: пустой текст")
-  end
-
-  local voice = request.voice
-  if not voice or voice == "" then
-    voice = jarvis.settings.speechkit_voice or "alena"
-  end
-  local emotion = jarvis.settings.speechkit_emotion or "neutral"
-
-  -- Доступность эмоций зависит от голоса. По документации SpeechKit good/evil
-  -- поддерживают только «премиальные» голоса (filipp, jane, omazh, zahar, ermil),
-  -- у остальных (в т.ч. alena) доступна только neutral.
-  local EMOTION_VOICES = { filipp = true, jane = true, omazh = true, zahar = true, ermil = true }
-  local effective_voice = (voice ~= "") and voice or "alena"
-  if emotion ~= "neutral" and not EMOTION_VOICES[effective_voice] then
-    -- Несовместимую эмоцию сбрасываем на нейтральную, чтобы не ловить ошибку API.
-    emotion = "neutral"
-  end
-  voice = effective_voice
-
-  local url = YANDEX_TTS
-    .. "?text=" .. jarvis.urlencode(text)
-    .. "&lang=ru-RU"
-    .. "&folderId=" .. jarvis.urlencode(folder)
-    .. "&voice=" .. jarvis.urlencode(voice)
-    .. "&emotion=" .. jarvis.urlencode(emotion)
-    .. "&format=lpcm"
-    .. "&sampleRateHertz=48000"
-
-  local resp = jarvis.fetch(url, {
-    method = "POST",
-    headers = { ["Authorization"] = "Api-Key " .. key },
-    response_encoding = "base64",
-  })
-
-  if not resp.ok then
-    error("SpeechKit TTS HTTP " .. tostring(resp.status) .. ": " .. string.sub(resp.body or "", 1, 200))
-  end
-
-  local audio_b64 = resp.body_base64 or ""
-  if audio_b64 == "" then
-    error("SpeechKit TTS: пустой ответ")
-  end
-
-  return { audio = audio_b64, rate = 48000 }
-end
-
--- ============================================================
 -- Экспорт для YaJarvis
 -- ============================================================
 
 return {
   init = function()
-    local gc_ok = (jarvis.settings.gigachat_auth_key or "") ~= ""
-    local sk_ok = (jarvis.settings.speechkit_api_key or "") ~= "" and (jarvis.settings.speechkit_folder_id or "") ~= ""
-    jarvis.status(gc_ok and sk_ok and "Готов" or "Заполните ключи GigaChat и SpeechKit")
+    local ok = (jarvis.settings.gigachat_auth_key or "") ~= ""
+    jarvis.status(ok and "Готов" or "Укажите GigaChat Authorization Key")
   end,
 
   configure = function(settings)
     gigachat.token, gigachat.expires_at = nil, 0 -- сброс кэша токена при смене ключей
-    local gc_ok = (settings.gigachat_auth_key or "") ~= ""
-    local sk_ok = (settings.speechkit_api_key or "") ~= "" and (settings.speechkit_folder_id or "") ~= ""
-    jarvis.status(gc_ok and sk_ok and "Готов" or "Заполните ключи GigaChat и SpeechKit")
+    local ok = (settings.gigachat_auth_key or "") ~= ""
+    jarvis.status(ok and "Готов" or "Укажите GigaChat Authorization Key")
   end,
 
   chat = gigachat_chat,
-  transcribe = speechkit_stt,
-  speak = speechkit_tts,
 }

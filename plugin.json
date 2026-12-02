@@ -1,20 +1,18 @@
 {
   "id": "gigachat",
-  "name": "GigaChat + SpeechKit (Сбер + Алиса)",
+  "name": "GigaChat (Сбер)",
   "version": "1.0.0",
-  "description": "Всё-в-одном: LLM GigaChat (Сбер), STT и TTS через Yandex SpeechKit (движок Алисы). Один плагин закрывает и текст, и распознавание, и синтез речи.",
+  "description": "LLM-провайдер GigaChat от Сбера: OAuth 2.0-обёртка (Authorization Key) поверх OpenAI-совместимого chat/completions, с автопереключением моделей при исчерпании лимита.",
   "kind": "lua",
   "main": "main.lua",
   "api": 1,
   "category": "assistant",
-  "provides": ["llm", "stt", "tts"],
+  "provides": ["llm"],
   "min_core": "0.10.5",
   "permissions": ["network"],
   "network_allow": [
     "ngw.devices.sberbank.ru",
-    "gigachat.devices.sberbank.ru",
-    "stt.api.cloud.yandex.net",
-    "tts.api.cloud.yandex.net"
+    "gigachat.devices.sberbank.ru"
   ],
   "settings": [
     {
@@ -44,53 +42,6 @@
         "GigaChat-2",
         "GigaChat-2-Pro"
       ]
-    },
-    {
-      "key": "speechkit_api_key",
-      "label": "SpeechKit API-ключ",
-      "type": "password",
-      "required": true,
-      "hint": "Сервисный API-ключ Яндекс.Облака (роли speechkit-stt.user / speechkit-tts.user)"
-    },
-    {
-      "key": "speechkit_folder_id",
-      "label": "SpeechKit Folder ID",
-      "type": "text",
-      "required": true,
-      "hint": "id каталога Яндекс.Облака, где включён SpeechKit"
-    },
-    {
-      "key": "speechkit_voice",
-      "label": "SpeechKit голос (по умолчанию)",
-      "type": "select",
-      "default": "alena",
-      "hint": "alena — это голос Алисы",
-      "options": [
-        "alena",
-        "filipp",
-        "jane",
-        "omazh",
-        "zahar",
-        "ermil"
-      ]
-    },
-    {
-      "key": "speechkit_emotion",
-      "label": "SpeechKit эмоция",
-      "type": "select",
-      "default": "neutral",
-      "hint": "Доступна не для всех голосов",
-      "options": [
-        "neutral",
-        "good",
-        "evil"
-      ]
-    },
-    {
-      "key": "language",
-      "label": "Язык распознавания/синтеза",
-      "type": "text",
-      "default": "ru-RU"
     }
   ]
 }

@@ -6,7 +6,7 @@
 -- Автопереключение: если лимит текущей модели исчерпан (HTTP 429 или ошибка лимита),
 -- плагин пробует следующую модель из списка.
 
-local GIGACHAT_TOKEN = "https://ngw.devices.sberbank.ru/api/v2/oauth"
+local GIGACHAT_TOKEN = "https://ngw.devices.sberbank.ru:9443/api/v2/oauth"
 local GIGACHAT_CHAT  = "https://gigachat.devices.sberbank.ru/api/v1/chat/completions"
 
 local B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
@@ -60,6 +60,22 @@ end
 
 local gigachat = { token = nil, expires_at = 0 }
 
+local function fetch_gigachat(url, options, context)
+  local ok, response = pcall(jarvis.fetch, url, options)
+  if not ok then
+    error(context .. ": ошибка сетевого запроса: " .. tostring(response))
+  end
+  return response
+end
+
+local function new_request_id()
+  return (string.gsub("xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx", "[xy]", function(c)
+    local r = math.random(0, 15)
+    if c == "y" then r = (r % 4) + 8 end
+    return string.format("%x", r)
+  end))
+end
+
 local function acquire_gigachat_token()
   -- Authorization Key = base64(Client ID:Client Secret). Декодируем обратно в пару,
   -- чтобы получить client_id/client_secret для тела запроса.
@@ -81,19 +97,17 @@ local function acquire_gigachat_token()
   end
 
   local payload = "scope=" .. jarvis.urlencode(scope)
-    .. "&client_id=" .. jarvis.urlencode(client_id)
-    .. "&client_secret=" .. jarvis.urlencode(client_secret)
 
-  local resp = jarvis.fetch(GIGACHAT_TOKEN, {
+  local resp = fetch_gigachat(GIGACHAT_TOKEN, {
     method = "POST",
     headers = {
       ["Content-Type"] = "application/x-www-form-urlencoded",
       ["Accept"] = "application/json",
-      ["RqUID"] = "yajarvis-gigachat",
+      ["RqUID"] = new_request_id(),
       ["Authorization"] = "Basic " .. auth_key,
     },
     body = payload,
-  })
+  }, "GigaChat OAuth")
 
   if not resp.ok then
     error("GigaChat OAuth HTTP " .. tostring(resp.status) .. ": " .. string.sub(resp.body or "", 1, 200))
@@ -119,7 +133,7 @@ local function acquire_gigachat_token()
 end
 
 local function gigachat_chat_once(token, payload)
-  return jarvis.fetch(GIGACHAT_CHAT, {
+  return fetch_gigachat(GIGACHAT_CHAT, {
     method = "POST",
     headers = {
       ["Authorization"] = "Bearer " .. token,
@@ -127,7 +141,7 @@ local function gigachat_chat_once(token, payload)
       ["Accept"] = "application/json",
     },
     body = jarvis.json.encode(payload),
-  })
+  }, "GigaChat chat")
 end
 
 -- Порядок авто-переключения при исчерпании лимита текущей модели.
